@@ -179,7 +179,7 @@ jobs:
         run: |
           set -euo pipefail
           cp -R overlay/zh ./zh
-          ls -la zh zh/fonts | head -30
+          ls -la zh | head -30
 
       - name: 准备构建环境（Rust / Node / Linux 依赖）
         uses: ./.github/actions/setup
