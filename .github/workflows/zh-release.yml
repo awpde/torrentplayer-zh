@@ -2,10 +2,10 @@ name: 中文版发布 (zh-release)
 
 # 自动跟踪上游 torrentplayer/torrentplayer 的正式版 release：
 #  1. 每天北京时间 08:00（UTC 00:00；以及手动触发时）检查上游是否发布了新版本
-#  2. 取上游该 tag 的源码 + 本仓库 main 里的 zh/ 中文覆盖层（语言包、构建脚本；不打包字体），
-#     不修改上游文件；界面直接使用本机系统默认字体；上游改了文案只影响对应词条（未收录的回退为英文）
+#  2. 取上游该 tag 的源码 + 本仓库 main 里的 zh/ 中文覆盖层（语言包、鸿蒙字体、构建脚本），
+#     不修改、不合并上游文件；上游改了文案只影响对应词条（未收录的回退为英文）
 #  3. 为 Windows(x64) / Linux(x64) 构建安装包，发布到本仓库的 release（tag: zh-<上游tag>）
-#     （只构建 Windows 与 Linux，不构建 macOS）
+#     （按需只构建 Windows 与 Linux，不构建 macOS）
 #  4. 只补建缺失的平台：例如上次 Linux 构建失败，下次只重跑 Linux，已上传的不会重打；
 #     两个平台齐全后自动跳过，直到上游再发新版
 # 中文版 release 的 tag 以 zh- 开头，不会触发上游仓库自带的 release 工作流。
@@ -77,8 +77,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "zh_tag=$zh_tag" >> "$GITHUB_OUTPUT"
 
-          # 已有中文版 release 的资产列表（不存在则为空）
-          assets=$(gh api "repos/$GH_REPO/releases/tags/$zh_tag" --jq '.assets[].name' 2>/dev/null || true)
+          # 已有中文版 release 的 id 与资产列表（release 不存在时 gh 会输出 404 JSON，必须按 id 是否为数字来判断）
+          release_id=$(gh api "repos/$GH_REPO/releases/tags/$zh_tag" --jq '.id' 2>/dev/null || true)
+          case "$release_id" in ''|*[!0-9]*) release_id="";; esac
+          assets=""
+          if [ -n "$release_id" ]; then
+            assets=$(gh api "repos/$GH_REPO/releases/tags/$zh_tag" --jq '.assets[].name' 2>/dev/null || true)
+          fi
+          echo "已有 release id: ${release_id:-（无）}"
 
           need_win=1; need_linux=1
           if [ -n "$assets" ]; then
@@ -110,7 +116,7 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "待构建平台：$matrix"
 
-          if [ -z "$assets" ]; then
+          if [ -z "$release_id" ]; then
             notes="$RUNNER_TEMP/zh-notes.md"
             cat > "$notes" <<EOF
           TorrentPlayer **$version 中文版**（自动构建）
@@ -118,7 +124,7 @@ jobs:
           对应上游版本：[$tag](https://github.com/$upstream/releases/tag/$tag)
 
           本版本由本仓库工作流自动构建：以上游 \`$tag\` 的源码为基础，叠加 [\`zh/\`](https://github.com/$GH_REPO/tree/main/zh) 中文覆盖层
-          （简体中文界面词条 + 构建注入脚本），未改动上游源码逻辑；界面使用系统默认字体，不内置字体文件。
+          （简体中文界面词条 + 鸿蒙字体 HarmonyOS Sans SC + 构建注入脚本），未改动上游源码逻辑。
 
           ## 安装包（Windows / Linux）
           - Windows：\`TorrentPlayer_${version}_x64-setup.exe\`（安装版）、\`TorrentPlayer_${version}_x64_en-US.msi\`
@@ -127,8 +133,8 @@ jobs:
 
           ## 说明
           - 安装包未做代码签名：Windows 可能提示 SmartScreen，请选择「更多信息 → 仍要运行」。
-          - 本版本不内置字体：界面文字直接使用你电脑的系统默认字体（Windows 为微软雅黑等，Linux 为系统默认中文字体）。
-            需要内置鸿蒙字体的版本请见 [awpde/torrentplayer](https://github.com/awpde/torrentplayer/releases)。
+          - 界面字体使用 **HarmonyOS Sans SC**（© 2021 Huawei Device Co., Ltd.，依据 HarmonyOS Sans Fonts License Agreement 免费商用）；
+            许可全文见安装目录下的 \`HarmonyOS-Sans-LICENSE.txt\` 与仓库 \`zh/fonts/LICENSE.txt\`。
           - 使用 \`SHA256SUMS.txt\` 校验下载文件。
           EOF
             gh release create "$zh_tag" --target main --latest \
@@ -173,7 +179,7 @@ jobs:
         run: |
           set -euo pipefail
           cp -R overlay/zh ./zh
-          ls -la zh | head -30
+          ls -la zh zh/fonts | head -30
 
       - name: 准备构建环境（Rust / Node / Linux 依赖）
         uses: ./.github/actions/setup
@@ -212,7 +218,7 @@ jobs:
         shell: bash
         run: node zh/scripts/make-tauri-config.mjs
 
-      - name: 构建安装包（前端注入中文语言包后打包）
+      - name: 构建安装包（前端注入中文语言包与鸿蒙字体后打包）
         id: tauri
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         with:
